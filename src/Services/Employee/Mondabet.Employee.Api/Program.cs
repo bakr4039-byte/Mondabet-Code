@@ -1,11 +1,10 @@
 using FluentValidation;
 using MediatR;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.IdentityModel.Tokens;
 using Mondabet.Employee.Api.Endpoints;
 using Mondabet.Employee.Infrastructure;
 using Mondabet.Shared.Application.Behaviors;
 using Mondabet.Shared.Infrastructure;
+using Mondabet.Shared.Infrastructure.Security;
 using Mondabet.Employee.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -24,19 +23,16 @@ builder.Services.AddScoped<TenantProvider>();
 builder.Services.AddScoped<Mondabet.Shared.Application.ITenantProvider>(
     sp => sp.GetRequiredService<TenantProvider>());
 
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.Authority = $"{builder.Configuration["Keycloak:BaseUrl"]}/realms/{builder.Configuration["Keycloak:Realm"]}";
-        options.RequireHttpsMetadata = builder.Environment.IsProduction();
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateAudience = false,
-            ClockSkew = TimeSpan.Zero
-        };
-    });
+builder.Services.AddMondabetJwtAuthentication(builder.Configuration, builder.Environment);
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    // SECURITY FIX: this service had no "CompanyAdmin" policy registered at all, even
+    // though employee mutation endpoints reference it — meaning create/update/delete/
+    // import were reachable by ANY authenticated user (any employee), not just admins.
+    options.AddPolicy("CompanyAdmin", policy =>
+        policy.RequireRole("CompanyAdmin", "SuperAdmin"));
+});
 builder.Services.AddHealthChecks()
     .AddSqlServer(builder.Configuration.GetConnectionString("EmployeeDb")!);
 builder.Services.AddEndpointsApiExplorer();
@@ -44,9 +40,11 @@ builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
-app.UseMiddleware<TenantMiddleware>();
+// NOTE: order matters — TenantMiddleware reads the "tid" claim from context.User,
+// which is only populated AFTER UseAuthentication() has run.
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<TenantMiddleware>();
 
 app.MapEmployeeEndpoints();
 app.MapHealthChecks("/health/live");

@@ -1,12 +1,10 @@
 using FluentValidation;
 using MediatR;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.IdentityModel.Tokens;
 using Mondabet.Identity.Api.Endpoints;
 using Mondabet.Identity.Infrastructure;
 using Mondabet.Shared.Application.Behaviors;
 using Mondabet.Shared.Infrastructure;
-using System.Security.Cryptography;
+using Mondabet.Shared.Infrastructure.Security;
 using Mondabet.Identity.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -29,39 +27,9 @@ builder.Services.AddScoped<TenantProvider>();
 builder.Services.AddScoped<Mondabet.Shared.Application.ITenantProvider>(
     sp => sp.GetRequiredService<TenantProvider>());
 
-// JWT authentication (RS256 – public key from Keycloak JWKS or config)
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        var publicKeyPem = builder.Configuration["Jwt:PublicKeyPem"];
-        if (!string.IsNullOrEmpty(publicKeyPem))
-        {
-            var rsa = RSA.Create();
-            rsa.ImportFromPem(publicKeyPem);
-            options.TokenValidationParameters = new TokenValidationParameters
-            {
-                ValidateIssuerSigningKey = true,
-                IssuerSigningKey = new RsaSecurityKey(rsa),
-                ValidateIssuer = true,
-                ValidIssuer = builder.Configuration["Jwt:Issuer"],
-                ValidateAudience = true,
-                ValidAudience = builder.Configuration["Jwt:Audience"],
-                ValidateLifetime = true,
-                ClockSkew = TimeSpan.Zero
-            };
-        }
-        else
-        {
-            // Fall back to Keycloak JWKS endpoint for token validation
-            options.Authority = $"{builder.Configuration["Keycloak:BaseUrl"]}/realms/{builder.Configuration["Keycloak:Realm"]}";
-            options.RequireHttpsMetadata = builder.Environment.IsProduction();
-            options.TokenValidationParameters = new TokenValidationParameters
-            {
-                ValidateAudience = false,
-                ClockSkew = TimeSpan.Zero
-            };
-        }
-    });
+// JWT authentication (RS256 – validated against the SAME key pair Identity.Api uses to
+// sign tokens; see Mondabet.Shared.Infrastructure.Security.JwtAuthenticationExtensions).
+builder.Services.AddMondabetJwtAuthentication(builder.Configuration, builder.Environment);
 
 builder.Services.AddAuthorization();
 
@@ -75,9 +43,11 @@ builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
-app.UseMiddleware<TenantMiddleware>();
+// NOTE: order matters — TenantMiddleware reads the "tid" claim from context.User,
+// which is only populated AFTER UseAuthentication() has run.
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<TenantMiddleware>();
 
 app.MapAuthEndpoints();
 

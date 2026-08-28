@@ -84,7 +84,11 @@ class AuthRepositoryImpl implements AuthRepository {
   @override
   Future<Either<Failure, Unit>> logout() async {
     try {
-      await remoteDataSource.logout();
+      // BUG FIX: previously called logout() with no body, so the backend had no way to
+      // know WHICH session to revoke and would fall back to revoking every session for
+      // the user. Passing the actual refresh token revokes only this device's session.
+      final refreshToken = await storage.read(key: _refreshTokenKey);
+      await remoteDataSource.logout(refreshToken: refreshToken);
       await storage.deleteAll();
       return const Right(unit);
     } catch (_) {

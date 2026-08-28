@@ -1,9 +1,8 @@
 using FluentValidation;
 using MediatR;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.IdentityModel.Tokens;
 using Mondabet.Shared.Application.Behaviors;
 using Mondabet.Shared.Infrastructure;
+using Mondabet.Shared.Infrastructure.Security;
 using Mondabet.Tenant.Api.Endpoints;
 using Mondabet.Tenant.Infrastructure;
 using Mondabet.Tenant.Infrastructure.Persistence;
@@ -24,17 +23,7 @@ builder.Services.AddScoped<TenantProvider>();
 builder.Services.AddScoped<Mondabet.Shared.Application.ITenantProvider>(
     sp => sp.GetRequiredService<TenantProvider>());
 
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.Authority = $"{builder.Configuration["Keycloak:BaseUrl"]}/realms/{builder.Configuration["Keycloak:Realm"]}";
-        options.RequireHttpsMetadata = builder.Environment.IsProduction();
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateAudience = false,
-            ClockSkew = TimeSpan.Zero
-        };
-    });
+builder.Services.AddMondabetJwtAuthentication(builder.Configuration, builder.Environment);
 
 builder.Services.AddAuthorization(options =>
 {
@@ -52,9 +41,11 @@ builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
-app.UseMiddleware<TenantMiddleware>();
+// NOTE: order matters — TenantMiddleware reads the "tid" claim from context.User,
+// which is only populated AFTER UseAuthentication() has run.
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<TenantMiddleware>();
 
 app.MapTenantEndpoints();
 app.MapHealthChecks("/health/live");

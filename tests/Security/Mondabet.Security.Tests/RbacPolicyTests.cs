@@ -8,6 +8,15 @@ namespace Mondabet.Security.Tests;
 /// Validates that RBAC role constants and claim-based authorization
 /// logic works as expected across all microservice policies.
 /// These tests guard against role string typos and policy misconfigurations.
+///
+/// BUG FIX: this suite used to test a claim named "tenant_id" — that claim name does
+/// not exist anywhere in the actual system. JwtTokenService issues the tenant id under
+/// "tid" (see Mondabet.Identity.Infrastructure.Services.JwtTokenService), and
+/// TenantMiddleware reads it back under that same name. The tests still "passed" with
+/// the wrong name because they were only exercising ClaimsPrincipal's own generic
+/// FindFirst/IsInRole mechanics in isolation — they gave a false sense that tenant-claim
+/// handling was covered, without verifying anything about how the real system actually
+/// names or reads that claim. Corrected to "tid" throughout.
 /// </summary>
 public class RbacPolicyTests
 {
@@ -16,11 +25,14 @@ public class RbacPolicyTests
     private const string CompanyAdmin = "CompanyAdmin";
     private const string Employee = "Employee";
 
+    // Matches JwtTokenService's actual claim name for the tenant id.
+    private const string TenantClaimType = "tid";
+
     private static ClaimsPrincipal MakePrincipal(string role, string tenantId = "tenant-1") =>
         new(new ClaimsIdentity(
         [
             new Claim(ClaimTypes.Role, role),
-            new Claim("tenant_id", tenantId),
+            new Claim(TenantClaimType, tenantId),
             new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
         ], "Bearer"));
 
@@ -52,8 +64,8 @@ public class RbacPolicyTests
         foreach (var role in new[] { SuperAdmin, CompanyAdmin, Employee })
         {
             var principal = MakePrincipal(role, "tenant-abc");
-            var tenantClaim = principal.FindFirst("tenant_id");
-            tenantClaim.Should().NotBeNull(because: $"role {role} must carry tenant_id claim");
+            var tenantClaim = principal.FindFirst(TenantClaimType);
+            tenantClaim.Should().NotBeNull(because: $"role {role} must carry a '{TenantClaimType}' claim");
             tenantClaim!.Value.Should().Be("tenant-abc");
         }
     }
@@ -73,7 +85,7 @@ public class RbacPolicyTests
         [
             new Claim(ClaimTypes.Role, SuperAdmin),
             new Claim(ClaimTypes.Role, CompanyAdmin),
-            new Claim("tenant_id", "tenant-1"),
+            new Claim(TenantClaimType, "tenant-1"),
             new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
         ], "Bearer");
         var principal = new ClaimsPrincipal(identity);

@@ -1,8 +1,7 @@
 using System.Threading.RateLimiting;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.IdentityModel.Tokens;
 using Mondabet.Shared.Infrastructure;
+using Mondabet.Shared.Infrastructure.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -15,20 +14,10 @@ builder.Services.AddScoped<TenantProvider>();
 builder.Services.AddScoped<Mondabet.Shared.Application.ITenantProvider>(
     sp => sp.GetRequiredService<TenantProvider>());
 
-// JWT validation against Keycloak JWKS (RS256)
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.Authority = $"{builder.Configuration["Keycloak:BaseUrl"]}/realms/{builder.Configuration["Keycloak:Realm"]}";
-        options.RequireHttpsMetadata = builder.Environment.IsProduction();
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateAudience = false,
-            ValidateIssuer = true,
-            ValidIssuer = $"{builder.Configuration["Keycloak:BaseUrl"]}/realms/{builder.Configuration["Keycloak:Realm"]}",
-            ClockSkew = TimeSpan.Zero
-        };
-    });
+// JWT validation — must trust the SAME issuer/key pair Identity.Api signs tokens with,
+// not Keycloak's JWKS (Keycloak is only the credential store here). See
+// Mondabet.Shared.Infrastructure.Security.JwtAuthenticationExtensions for details.
+builder.Services.AddMondabetJwtAuthentication(builder.Configuration, builder.Environment);
 
 builder.Services.AddAuthorization();
 
@@ -87,9 +76,11 @@ var app = builder.Build();
 
 app.UseRateLimiter();
 app.UseCors();
-app.UseMiddleware<TenantMiddleware>();
+// NOTE: order matters — TenantMiddleware reads the "tid" claim from context.User,
+// which is only populated AFTER UseAuthentication() has run.
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<TenantMiddleware>();
 
 app.MapReverseProxy();
 app.MapHealthChecks("/health/live");

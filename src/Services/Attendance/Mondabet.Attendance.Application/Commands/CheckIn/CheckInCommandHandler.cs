@@ -39,6 +39,19 @@ public class CheckInCommandHandler : IRequestHandler<CheckInCommand, Result<Chec
             shift.Latitude, shift.Longitude,
             shift.RadiusMeters);
 
+        // BUG FIX: CLAUDE.md §8 ("GPS Attendance Rule") specifies check-in is allowed
+        // ONLY when the employee is within the shift's geofence AND the current time
+        // falls within the shift's start/end window. Neither condition was previously
+        // enforced — isWithinGeofence was computed and merely stored on the record,
+        // and the shift time window was never checked at all, so any employee could
+        // check in from anywhere at any time and it would still succeed.
+        if (!isWithin)
+            return Error.Validation("Check-in rejected: you are outside the shift's allowed location radius.");
+
+        var nowLocal = TimeOnly.FromDateTime(DateTime.UtcNow);
+        if (!IsWithinShiftWindow(nowLocal, shift.StartTime, shift.EndTime))
+            return Error.Validation("Check-in rejected: outside the shift's scheduled time window.");
+
         var record = AttendanceRecord.Create(
             request.EmployeeId, d.ShiftId,
             d.Latitude, d.Longitude,
@@ -49,6 +62,15 @@ public class CheckInCommandHandler : IRequestHandler<CheckInCommand, Result<Chec
 
         return ToDto(record);
     }
+
+    /// <summary>
+    /// Handles shifts that cross midnight (e.g. StartTime 22:00, EndTime 06:00) as well
+    /// as same-day shifts (e.g. 09:00–17:00).
+    /// </summary>
+    private static bool IsWithinShiftWindow(TimeOnly now, TimeOnly start, TimeOnly end)
+        => start <= end
+            ? now >= start && now <= end
+            : now >= start || now <= end;
 
     internal static CheckInDto ToDto(AttendanceRecord r) => new(
         r.Id, r.EmployeeId, r.ShiftId, r.CheckInTime, r.CheckOutTime,

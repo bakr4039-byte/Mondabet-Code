@@ -46,4 +46,14 @@ public class LeaveRepository : ILeaveRepository
 
         return (items, total);
     }
+
+    public async Task AddAttachmentAsync(LeaveAttachment attachment, CancellationToken ct = default)
+        => await _ctx.LeaveAttachments.AddAsync(attachment, ct);
+
+    public async Task<IReadOnlyList<LeaveAttachment>> GetAttachmentsAsync(
+        Guid leaveRequestId, CancellationToken ct = default)
+        => await _ctx.LeaveAttachments
+            .Where(a => a.LeaveRequestId == leaveRequestId)
+            .OrderBy(a => a.CreatedAt)
+            .ToListAsync(ct);
 }

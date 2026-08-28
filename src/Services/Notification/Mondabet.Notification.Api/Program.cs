@@ -1,20 +1,14 @@
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Mondabet.Notification.Api.Endpoints;
 using Mondabet.Notification.Application.Commands.SendSms;
 using Mondabet.Notification.Infrastructure;
+using Mondabet.Shared.Infrastructure.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.Authority = builder.Configuration["Keycloak:Authority"];
-        options.Audience = builder.Configuration["Keycloak:Audience"];
-        options.RequireHttpsMetadata = false;
-    });
+builder.Services.AddMondabetJwtAuthentication(builder.Configuration, builder.Environment);
 
 builder.Services.AddAuthorization(options =>
 {

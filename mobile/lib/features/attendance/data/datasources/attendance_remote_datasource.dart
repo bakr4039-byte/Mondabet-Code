@@ -33,16 +33,31 @@ class AttendanceRemoteDataSourceImpl implements AttendanceRemoteDataSource {
     required double lng,
     required String deviceId,
   }) async {
+    // BUG FIX: the backend's CheckInRequestDto expects "latitude"/"longitude" — this
+    // used to send "lat"/"lng", which the server-side JSON binder silently ignores
+    // (unknown properties), leaving Latitude/Longitude at their default of 0.0. Every
+    // check-in was therefore evaluated against (0,0), not the employee's real position.
     final resp = await _dio.post<Map<String, dynamic>>(
       '/checkins',
-      data: {'shiftId': shiftId, 'lat': lat, 'lng': lng, 'deviceId': deviceId},
+      data: {
+        'shiftId': shiftId,
+        'latitude': lat,
+        'longitude': lng,
+        'deviceId': deviceId,
+      },
     );
     return AttendanceModel.fromJson(resp.data!);
   }
 
   @override
   Future<AttendanceModel> checkOut(String recordId) async {
-    final resp = await _dio.post<Map<String, dynamic>>('/checkins/$recordId/checkout');
+    // BUG FIX: the backend's checkout endpoint is POST /checkins/checkout (no id in the
+    // path) — it derives the employee from the JWT and closes out their open check-in
+    // for today. The old path (/checkins/{recordId}/checkout) doesn't exist on the
+    // server, so every checkout call was failing with 404. `recordId` is kept in the
+    // method signature for the caller's local UI state, but is no longer sent — the
+    // backend doesn't need it.
+    final resp = await _dio.post<Map<String, dynamic>>('/checkins/checkout');
     return AttendanceModel.fromJson(resp.data!);
   }
 

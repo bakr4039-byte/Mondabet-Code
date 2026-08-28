@@ -1,5 +1,6 @@
 using MassTransit;
 using MediatR;
+using Mondabet.Leave.Infrastructure.Consumers;
 using Mondabet.Workflow.Application.Commands.StartWorkflow;
 using Mondabet.Workflow.Application.DTOs;
 using Mondabet.Workflow.Application.Interfaces;
@@ -45,7 +46,19 @@ public class LeaveRequestedConsumer : IConsumer<LeaveRequestedMessage>
         var def = defs.FirstOrDefault(d =>
             d.AppliesTo == appliesTo || d.AppliesTo == WorkflowAppliesTo.Both);
 
-        if (def is null) return; // No workflow configured — leave is auto-approved
+        if (def is null)
+        {
+            // BUG FIX: this comment used to say "leave is auto-approved" but never
+            // actually did anything — it just returned, leaving the LeaveRequest
+            // Pending forever with no workflow to ever resolve it. Publishing
+            // WorkflowCompletedMessage here is what makes the documented "no workflow
+            // configured => auto-approve" behavior actually happen, via Leave-svc's
+            // WorkflowCompletedConsumer.
+            await context.Publish(
+                new WorkflowCompletedMessage(msg.LeaveRequestId, Approved: true, Comment: null),
+                context.CancellationToken);
+            return;
+        }
 
         await _mediator.Send(new StartWorkflowCommand(
             new StartWorkflowDto(def.Id, msg.LeaveRequestId)),

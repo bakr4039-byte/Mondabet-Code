@@ -13,11 +13,11 @@ public class User : BaseEntity
 
     protected User() { }
 
-    public static User Create(Guid? tenantId, string email, string mobileNumber)
+    public static User Create(Guid? tenantId, string email, string mobileNumber, Guid? id = null)
     {
         var user = new User
         {
-            Id = Guid.NewGuid(),
+            Id = id ?? Guid.NewGuid(),
             TenantId = tenantId,
             Email = email.ToLowerInvariant(),
             MobileNumber = mobileNumber,

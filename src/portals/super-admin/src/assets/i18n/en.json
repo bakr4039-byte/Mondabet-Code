@@ -1,5 +1,5 @@
 {
-  "auth": { "login": "Sign In", "username": "Username", "password": "Password", "sign_in": "Sign In" },
+  "auth": { "login": "Sign In", "username": "Username", "password": "Password", "sign_in": "Sign In", "otp_sent": "Enter the verification code sent to your phone.", "otp_code": "Verification Code", "verify": "Verify" },
   "nav": {
     "tenants": "Companies",
     "packages": "Packages",

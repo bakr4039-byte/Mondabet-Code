@@ -24,7 +24,7 @@ import { environment } from '../../../../environments/environment';
           <mat-card-title>{{ 'auth.login' | translate }}</mat-card-title>
         </mat-card-header>
         <mat-card-content>
-          <form [formGroup]="form" (ngSubmit)="submit()">
+          <form *ngIf="!sessionToken" [formGroup]="form" (ngSubmit)="submit()">
             <mat-form-field appearance="outline" style="width:100%">
               <mat-label>{{ 'auth.username' | translate }}</mat-label>
               <input matInput formControlName="identifier" autocomplete="username" />
@@ -35,6 +35,22 @@ import { environment } from '../../../../environments/environment';
             </mat-form-field>
             <button mat-raised-button color="primary" type="submit" [disabled]="form.invalid || loading" style="width:100%">
               {{ 'auth.sign_in' | translate }}
+            </button>
+            <p *ngIf="error" style="color:red;margin-top:8px">{{ error }}</p>
+          </form>
+
+          <!-- FEATURE: the backend always requires MFA after /login (it only ever
+               returns a sessionToken there, never real tokens) but this screen used to
+               expect accessToken directly from /login and had no OTP step at all, so
+               nobody could actually sign in. -->
+          <form *ngIf="sessionToken" [formGroup]="otpForm" (ngSubmit)="verifyOtp()">
+            <p>{{ 'auth.otp_sent' | translate }}</p>
+            <mat-form-field appearance="outline" style="width:100%">
+              <mat-label>{{ 'auth.otp_code' | translate }}</mat-label>
+              <input matInput formControlName="otp" autocomplete="one-time-code" />
+            </mat-form-field>
+            <button mat-raised-button color="primary" type="submit" [disabled]="otpForm.invalid || loading" style="width:100%">
+              {{ 'auth.verify' | translate }}
             </button>
             <p *ngIf="error" style="color:red;margin-top:8px">{{ error }}</p>
           </form>
@@ -51,8 +67,12 @@ export class LoginComponent {
     identifier: ['', Validators.required],
     password: ['', Validators.required],
   });
+  otpForm = this.fb.group({
+    otp: ['', [Validators.required, Validators.minLength(6), Validators.maxLength(6)]],
+  });
   loading = false;
   error = '';
+  sessionToken: string | null = null;
 
   constructor(
     private fb: FormBuilder,
@@ -66,11 +86,39 @@ export class LoginComponent {
     this.error = '';
 
     this.http
-      .post<{ accessToken: string }>(`${environment.apiUrl}/auth/login`, {
+      .post<{ mfaRequired: boolean; sessionToken?: string }>(`${environment.apiUrl}/auth/login`, {
         identifier: this.form.value.identifier,
         password: this.form.value.password,
         tenantCode: 'superadmin',
       })
+      .subscribe({
+        next: (res) => {
+          this.loading = false;
+          if (res.mfaRequired && res.sessionToken) {
+            this.sessionToken = res.sessionToken;
+          }
+        },
+        error: () => {
+          this.loading = false;
+          this.error = 'Invalid credentials';
+        },
+      });
+  }
+
+  verifyOtp(): void {
+    if (this.otpForm.invalid || !this.sessionToken) return;
+    this.loading = true;
+    this.error = '';
+
+    this.http
+      // withCredentials so the backend's HttpOnly refresh-token cookie is accepted and
+      // stored by the browser — the portal never reads or stores the refresh token
+      // itself. Only the short-lived access token comes back in the body.
+      .post<{ accessToken: string }>(
+        `${environment.apiUrl}/auth/mfa/verify`,
+        { sessionToken: this.sessionToken, otp: this.otpForm.value.otp },
+        { withCredentials: true },
+      )
       .subscribe({
         next: (res) => {
           localStorage.setItem('access_token', res.accessToken);
@@ -78,7 +126,7 @@ export class LoginComponent {
         },
         error: () => {
           this.loading = false;
-          this.error = 'Invalid credentials';
+          this.error = 'Invalid verification code';
         },
       });
   }

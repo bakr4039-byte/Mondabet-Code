@@ -4,5 +4,6 @@ using Mondabet.Shared.Domain;
 
 namespace Mondabet.Clarification.Application.Commands.RespondClarification;
 
-public record RespondClarificationCommand(Guid ClarificationId, RespondClarificationDto Dto)
+public record RespondClarificationCommand(
+    Guid ClarificationId, RespondClarificationDto Dto, Guid CallerEmployeeId, bool CallerIsAdmin)
     : IRequest<Result<ClarificationDto>>;
