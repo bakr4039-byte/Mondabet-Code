@@ -25,6 +25,14 @@ public class RespondClarificationCommandHandler
     {
         var clar = await _repo.GetByIdAsync(request.ClarificationId, ct);
         if (clar is null) return Error.NotFound("Clarification", request.ClarificationId);
+
+        // BUSINESS RULE / SECURITY FIX: only the employee this clarification was
+        // addressed to (or an admin) may answer it — previously this was gated to
+        // CompanyAdmin at the endpoint, meaning the actual employee could never respond
+        // to their own clarification at all.
+        if (!request.CallerIsAdmin && clar.EmployeeId != request.CallerEmployeeId)
+            return Error.Unauthorized("You may only respond to your own clarification.");
+
         if (clar.Status == ClarificationStatus.Responded)
             return Error.Conflict("Clarification already has a response.");
 

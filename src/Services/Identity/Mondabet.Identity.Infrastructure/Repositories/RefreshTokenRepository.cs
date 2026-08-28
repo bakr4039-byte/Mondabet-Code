@@ -28,9 +28,17 @@ public class RefreshTokenRepository : IRefreshTokenRepository
         _context.RefreshTokens.Update(entity);
     }
 
+    /// <summary>
+    /// Looks up a refresh token by its RAW value (as received from the client). The raw
+    /// value is hashed here for comparison — see <see cref="RefreshToken.Hash"/> — since
+    /// only the hash is ever persisted.
+    /// </summary>
     public async Task<RefreshToken?> GetByTokenAsync(string token, CancellationToken ct = default)
-        => await _context.RefreshTokens.IgnoreQueryFilters()
-            .FirstOrDefaultAsync(r => r.Token == token, ct);
+    {
+        var hash = RefreshToken.Hash(token);
+        return await _context.RefreshTokens.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(r => r.Token == hash, ct);
+    }
 
     public async Task RevokeAllForUserAsync(Guid userId, CancellationToken ct = default)
     {

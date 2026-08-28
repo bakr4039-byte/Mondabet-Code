@@ -14,8 +14,21 @@ public static class ReportEndpoints
             Guid? employeeId,
             DateTime from, DateTime to,
             string format,
-            IMediator m, CancellationToken ct) =>
+            IMediator m, HttpContext ctx, CancellationToken ct) =>
         {
+            // BUG FIX: this used to be CompanyAdmin-only, which meant an employee could
+            // never download even their OWN attendance report from the mobile app.
+            // Employees may now fetch their own report; anyone else's still requires
+            // CompanyAdmin. Omitting employeeId (report for the whole tenant) still
+            // requires CompanyAdmin.
+            var isAdmin = ctx.User.IsInRole("CompanyAdmin") || ctx.User.IsInRole("SuperAdmin");
+            var callerSub = ctx.User.FindFirst("sub")?.Value
+                ?? ctx.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            var callerId = Guid.TryParse(callerSub, out var cid) ? cid : Guid.Empty;
+
+            if (!isAdmin && (employeeId is null || employeeId != callerId))
+                return Results.Forbid();
+
             var fmt = format?.ToLowerInvariant() == "pdf" ? ReportFormat.Pdf : ReportFormat.Xlsx;
             var result = await m.Send(
                 new AttendanceReportQuery(new AttendanceReportRequest(employeeId, from, to, fmt)), ct);
@@ -23,7 +36,7 @@ public static class ReportEndpoints
             if (!result.IsSuccess) return Results.BadRequest(result.Error);
             var f = result.Value!;
             return Results.File(f.Content, f.ContentType, f.FileName);
-        }).RequireAuthorization("CompanyAdmin");
+        }).RequireAuthorization();
 
         // Company-level report (SuperAdmin only)
         app.MapGet("/api/v1/reports/companies", async (

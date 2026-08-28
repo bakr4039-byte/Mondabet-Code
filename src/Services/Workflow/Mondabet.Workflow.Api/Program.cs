@@ -1,6 +1,6 @@
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Mondabet.Shared.Application;
 using Mondabet.Shared.Infrastructure;
+using Mondabet.Shared.Infrastructure.Security;
 using Mondabet.Workflow.Api.Endpoints;
 using Mondabet.Workflow.Application.Commands.CreateWorkflow;
 using Mondabet.Workflow.Infrastructure;
@@ -11,13 +11,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddJwtBearer(options =>
-    {
-        options.Authority = builder.Configuration["Keycloak:Authority"];
-        options.Audience = builder.Configuration["Keycloak:Audience"];
-        options.RequireHttpsMetadata = false;
-    });
+builder.Services.AddMondabetJwtAuthentication(builder.Configuration, builder.Environment);
 
 builder.Services.AddAuthorization(options =>
 {

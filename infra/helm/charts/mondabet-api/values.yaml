@@ -26,6 +26,18 @@ resources:
     cpu: 500m
     memory: 512Mi
 
+# DEFENSE IN DEPTH: complements the USER $APP_UID fix in every Dockerfile — even if a
+# future image change ever accidentally dropped back to running as root, Kubernetes
+# itself would refuse to start the pod. allowPrivilegeEscalation/capabilities.drop are
+# safe, standard hardening with no behavioral impact on a normal ASP.NET Core service.
+# NOT setting readOnlyRootFilesystem here since it hasn't been verified that every
+# service is free of any local-disk writes — enable per-service once confirmed safe.
+securityContext:
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+
 autoscaling:
   enabled: true
   minReplicas: 2

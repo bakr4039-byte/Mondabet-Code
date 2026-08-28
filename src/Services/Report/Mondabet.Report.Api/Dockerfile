@@ -18,4 +18,11 @@ RUN dotnet publish "src/Services/Report/Mondabet.Report.Api/Mondabet.Report.Api.
 FROM base AS final
 WORKDIR /app
 COPY --from=build /app/publish .
+# SECURITY FIX: the official aspnet image runs as root unless a Dockerfile opts
+# into the non-root "app" user it already ships with. Every service Dockerfile in
+# this repo was missing this, so every container ran as root — if the process
+# were ever compromised (RCE, deserialization bug, etc.), the attacker would have
+# root inside the container rather than an unprivileged user, which meaningfully
+# widens what a container-escape or host-mount misconfiguration could do.
+USER $APP_UID
 ENTRYPOINT ["dotnet", "Mondabet.Report.Api.dll"]

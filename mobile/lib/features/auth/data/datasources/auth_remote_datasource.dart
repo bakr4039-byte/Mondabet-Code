@@ -7,7 +7,7 @@ abstract class AuthRemoteDataSource {
   Future<AuthTokensModel> verifyMfa(String sessionToken, String otp);
   Future<String> getBiometricChallenge(String deviceId);
   Future<AuthTokensModel> verifyBiometric(String deviceId, String signedChallenge);
-  Future<void> logout();
+  Future<void> logout({String? refreshToken});
 }
 
 class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
@@ -68,6 +68,8 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   }
 
   @override
-  Future<void> logout() =>
-      _dio.post('/api/v1/auth/logout');
+  Future<void> logout({String? refreshToken}) => _dio.post(
+        '/api/v1/auth/logout',
+        data: {'refreshToken': refreshToken},
+      );
 }

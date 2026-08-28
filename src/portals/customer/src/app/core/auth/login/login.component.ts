@@ -1,4 +1,5 @@
 import { Component } from '@angular/core';
+import { CommonModule } from '@angular/common';
 import { FormBuilder, Validators, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
@@ -12,7 +13,7 @@ import { environment } from '../../../../environments/environment';
 @Component({
   selector: 'app-login',
   standalone: true,
-  imports: [ReactiveFormsModule, MatCardModule, MatFormFieldModule, MatInputModule, MatButtonModule, TranslateModule],
+  imports: [CommonModule, ReactiveFormsModule, MatCardModule, MatFormFieldModule, MatInputModule, MatButtonModule, TranslateModule],
   template: `
     <div class="login-wrapper">
       <mat-card style="width:360px">
@@ -20,7 +21,7 @@ import { environment } from '../../../../environments/environment';
           <mat-card-title>{{ 'auth.login' | translate }}</mat-card-title>
         </mat-card-header>
         <mat-card-content>
-          <form [formGroup]="form" (ngSubmit)="submit()">
+          <form *ngIf="!sessionToken" [formGroup]="form" (ngSubmit)="submit()">
             <mat-form-field appearance="outline" style="width:100%">
               <mat-label>{{ 'auth.username' | translate }}</mat-label>
               <input matInput formControlName="identifier" />
@@ -37,6 +38,21 @@ import { environment } from '../../../../environments/environment';
               {{ 'auth.sign_in' | translate }}
             </button>
           </form>
+
+          <!-- FEATURE: the backend always requires MFA after /login (it only ever
+               returns a sessionToken there, never real tokens — see LoginCommandHandler)
+               but this screen used to expect accessToken directly from /login and never
+               had an OTP step, so nobody could actually sign in. -->
+          <form *ngIf="sessionToken" [formGroup]="otpForm" (ngSubmit)="verifyOtp()">
+            <p>{{ 'auth.otp_sent' | translate }}</p>
+            <mat-form-field appearance="outline" style="width:100%">
+              <mat-label>{{ 'auth.otp_code' | translate }}</mat-label>
+              <input matInput formControlName="otp" autocomplete="one-time-code" />
+            </mat-form-field>
+            <button mat-raised-button color="primary" type="submit" [disabled]="otpForm.invalid || loading" style="width:100%">
+              {{ 'auth.verify' | translate }}
+            </button>
+          </form>
         </mat-card-content>
       </mat-card>
     </div>
@@ -49,7 +65,11 @@ export class LoginComponent {
     password: ['', Validators.required],
     tenantCode: ['', Validators.required],
   });
+  otpForm = this.fb.group({
+    otp: ['', [Validators.required, Validators.minLength(6), Validators.maxLength(6)]],
+  });
   loading = false;
+  sessionToken: string | null = null;
 
   constructor(private fb: FormBuilder, private http: HttpClient, private router: Router) {}
 
@@ -57,7 +77,34 @@ export class LoginComponent {
     if (this.form.invalid) return;
     this.loading = true;
     this.http
-      .post<{ accessToken: string }>(`${environment.apiUrl}/auth/login`, this.form.value)
+      .post<{ mfaRequired: boolean; sessionToken?: string }>(
+        `${environment.apiUrl}/auth/login`,
+        this.form.value,
+      )
+      .subscribe({
+        next: (res) => {
+          this.loading = false;
+          if (res.mfaRequired && res.sessionToken) {
+            this.sessionToken = res.sessionToken;
+          }
+        },
+        error: () => (this.loading = false),
+      });
+  }
+
+  verifyOtp(): void {
+    if (this.otpForm.invalid || !this.sessionToken) return;
+    this.loading = true;
+    this.http
+      // withCredentials so the backend's HttpOnly refresh-token cookie is accepted and
+      // stored by the browser — the portal never reads or stores the refresh token
+      // itself (see AuthEndpoints.cs SetRefreshCookie). Only the short-lived access
+      // token, which the app still needs for the Authorization header, comes back here.
+      .post<{ accessToken: string }>(
+        `${environment.apiUrl}/auth/mfa/verify`,
+        { sessionToken: this.sessionToken, otp: this.otpForm.value.otp },
+        { withCredentials: true },
+      )
       .subscribe({
         next: (res) => {
           localStorage.setItem('access_token', res.accessToken);

@@ -11,7 +11,12 @@
     "login": "Sign In",
     "username": "Username",
     "password": "Password",
-    "logout": "Logout"
+    "logout": "Logout",
+    "sign_in": "Sign In",
+    "tenant_code": "Company Code",
+    "otp_sent": "Enter the verification code sent to your phone.",
+    "otp_code": "Verification Code",
+    "verify": "Verify"
   },
   "nav": {
     "employees": "Employees",
